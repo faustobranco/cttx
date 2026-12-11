@@ -1,0 +1,244 @@
+#######################################################################################################################
+### Estrutura
+
+├── Instrucoes.txt
+├── completion
+│   └── _cttx.zsh
+├── cttx.go
+├── go.mod
+├── go.sum
+└── utils
+    ├── kubeconfig.go
+    ├── types.go
+    └── utils.go
+
+
+O go.mod define o nome do módulo, usado nos imports dos submódulos:
+
+module github.com/faustobranco/cttx
+
+import (
+    "github.com/faustobranco/cttx/utils"
+)
+
+
+#######################################################################################################################
+### Setup / Dependências
+
+go mod init github.com/faustobranco/cttx
+
+go get github.com/manifoldco/promptui
+go get github.com/pterm/pterm
+go get gopkg.in/yaml.v3
+go get golang.org/x/term
+go mod tidy
+
+go run . --list
+
+
+#######################################################################################################################
+### Build / Instalação local
+
+echo 'export PATH=$PATH:$(go env GOPATH)/bin' >> ~/.zshrc
+
+go install .
+
+### Ou
+
+go build -o cttx .
+sudo mv cttx /usr/local/bin/
+
+
+#######################################################################################################################
+### Shell integration (OBRIGATÓRIO)
+
+Um binário não consegue alterar variáveis do shell que o chamou.
+O cttx imprime "export KUBECONFIG=..." e a função wrapper faz o eval.
+
+echo 'eval "$(command cttx --init)"' >> ~/.zshrc
+source ~/.zshrc
+
+type cttx
+# Esperado: "cttx is a shell function"
+
+Os kubeconfigs gerados ficam em ~/.kube/cttx/<contexto>.yaml (0600).
+O ~/.kube/config original nunca é alterado.
+
+
+#######################################################################################################################
+### Uso
+
+cttx                         # TUI para selecionar o contexto
+cttx --connect microk8s      # seleção direta
+cttx --list                  # lista contextos (* = ativo no shell atual)
+cttx --config ~/outro.yaml   # outro kubeconfig de origem
+
+kubectl config current-context
+
+
+#######################################################################################################################
+### Completion (zsh / oh-my-zsh)
+
+mkdir -p ~/.oh-my-zsh/custom/completions
+ln -s "$(pwd)/completion/_cttx.zsh" ~/.oh-my-zsh/custom/completions/_cttx
+
+rm -f ~/.zcompdump*; compinit
+
+### Recarregar após alterar o completion
+
+unfunction _cttx
+autoload -U _cttx
+compinit
+
+
+#######################################################################################################################
+### Git / Tag
+
+git add .
+git commit -m "feat: initial version"
+git push origin master
+
+git tag -a v1.0.0 -m "cttx v1.0.0"
+git push origin v1.0.0
+
+curl -L https://github.com/faustobranco/cttx/archive/refs/tags/v1.0.0.tar.gz | shasum -a 256
+
+
+#######################################################################################################################
+### Homebrew
+
+cd ~/iCloud/github/homebrew-devopsdb
+code Formula/cttx.rb
+
+
+class Cttx < Formula
+  desc "Kubernetes Context Manager"
+  homepage "https://github.com/faustobranco/cttx"
+  url "https://github.com/faustobranco/cttx/archive/refs/tags/v1.0.0.tar.gz"
+  sha256 "<SHA256 DO CURL ACIMA>"
+  license "MIT"
+
+  depends_on "go" => :build
+
+  def install
+    system "go", "build", *std_go_args(ldflags: "-s -w -X main.version=#{version}"), "."
+    zsh_completion.install "completion/_cttx.zsh" => "_cttx"
+  end
+
+  def caveats
+    <<~EOS
+      Add to ~/.zshrc to enable context switching in the current shell:
+        eval "$(command cttx --init)"
+    EOS
+  end
+
+  test do
+    system "#{bin}/cttx", "--version"
+  end
+end
+
+
+git add .
+git commit -m "feat: add cttx formula v1.0.0"
+git push origin master
+
+
+brew tap faustobranco/devopsdb
+brew install cttx
+
+brew update
+brew upgrade cttx
+
+### Teste local da formula
+
+brew install --build-from-source cttx
+brew reinstall --build-from-source cttx
+
+
+#######################################################################################################################
+### Criar Release no GitHub
+
+VERSION="1.0.0"
+
+GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o cttx-linux-amd64 .
+GOOS=linux  GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o cttx-linux-arm64 .
+GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o cttx-darwin-amd64 .
+GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o cttx-darwin-arm64 .
+
+chmod +x cttx-*
+
+
+mkdir -p releases
+vi releases/v${VERSION}.md
+
+
+## cttx v1.0.0
+
+### Features
+- Initial version: TUI to select Kubernetes contexts and export KUBECONFIG per shell
+
+### Improvements
+
+### Fixes
+
+
+### Token: NUNCA gravar o token neste arquivo
+
+export GITHUB_TOKEN=$(gh auth token)
+### Ou
+read -rs "GITHUB_TOKEN?GitHub token: "; export GITHUB_TOKEN
+
+
+GITHUB_OWNER="faustobranco"
+GITHUB_REPO="cttx"
+RELEASE_VERSION="v${VERSION}"
+
+BODY=$(cat releases/${RELEASE_VERSION}.md)
+
+curl -X POST \
+  -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/vnd.github+json" \
+  https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases \
+  -d "$(jq -n \
+    --arg tag "$RELEASE_VERSION" \
+    --arg name "cttx $RELEASE_VERSION" \
+    --arg body "$BODY" \
+    '{
+      tag_name: $tag,
+      name: $name,
+      body: $body,
+      draft: false,
+      prerelease: false
+    }')"
+
+
+FILES=(
+  "cttx-linux-amd64"
+  "cttx-linux-arm64"
+  "cttx-darwin-amd64"
+  "cttx-darwin-arm64"
+)
+
+echo "Getting release ID..."
+
+RELEASE_ID=$(curl -s \
+  -H "Authorization: Bearer $GITHUB_TOKEN" \
+  https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/tags/$RELEASE_VERSION \
+  | jq -r '.id')
+
+echo "Release ID: $RELEASE_ID"
+
+for FILENAME in "${FILES[@]}"; do
+  echo "Uploading $FILENAME..."
+
+  curl -s -X POST \
+    -H "Authorization: Bearer $GITHUB_TOKEN" \
+    -H "Content-Type: application/octet-stream" \
+    --data-binary @"$FILENAME" \
+    "https://uploads.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/$RELEASE_ID/assets?name=$FILENAME"
+
+  echo "Done"
+done
+
+rm cttx-*
+unset GITHUB_TOKEN
