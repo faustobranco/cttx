@@ -14,7 +14,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "1.0.0"
+var version = "1.1.0"
 
 func main() {
 	home, _ := os.UserHomeDir()
@@ -91,19 +91,26 @@ func main() {
 		}
 	}
 
-	extracted, err := cfg.Extract(selected)
+	if _, ok := cfg.FindContext(selected); !ok {
+		pterm.Error.Printf("Error: context '%s' not found\n", selected)
+		os.Exit(1)
+	}
+
+	configPath, err := filepath.Abs(*configFlag)
 	if err != nil {
 		pterm.Error.Printf("Error: %v\n", err)
 		os.Exit(1)
 	}
 
-	path, err := extracted.Write(outputDir)
+	pointer, err := utils.WritePointer(outputDir, selected)
 	if err != nil {
 		pterm.Error.Printf("Error writing kubeconfig: %v\n", err)
 		os.Exit(1)
 	}
 
 	pterm.Success.Printf("Context: %s\n", selected)
+
+	path := pointer + string(os.PathListSeparator) + configPath
 
 	// stdout no terminal = rodou sem o wrapper; o export não chegaria ao shell.
 	if term.IsTerminal(int(os.Stdout.Fd())) {
@@ -146,11 +153,8 @@ func selectContext(rows []utils.Struct_Row, w utils.Struct_Widths) (string, erro
 
 // activeContext retorna o contexto em uso no shell atual (KUBECONFIG ou current-context do config).
 func activeContext(cfg *utils.Struct_KubeConfig) string {
-	if env := os.Getenv("KUBECONFIG"); env != "" {
-		first := filepath.SplitList(env)[0]
-		if current, err := utils.LoadKubeConfig(first); err == nil {
-			return current.CurrentContext
-		}
+	if current := utils.CurrentContextFromList(os.Getenv("KUBECONFIG")); current != "" {
+		return current
 	}
 	return cfg.CurrentContext
 }

@@ -12,7 +12,8 @@
 - **Interactive Menu**: Fuzzy-search selection powered by `promptui`.
 - **Direct Selection**: Use `--connect <context>` to skip the menu.
 - **Per-Shell Context**: Every shell has its own `KUBECONFIG`; switching in one tab does not affect the others.
-- **Non-Destructive**: Your `~/.kube/config` is never modified. Each selected context is extracted to `~/.kube/cttx/<context>.yaml` (mode `0600`).
+- **Non-Destructive**: `~/.kube/config` is not modified by cttx. The selection is stored in a small file `~/.kube/cttx/<context>.yaml` that only sets `current-context`, and `KUBECONFIG` is set to `<that file>:<your kubeconfig>`.
+- **All Contexts Visible**: Tools like `k9s` and `kubectl config get-contexts` still see every context of your kubeconfig.
 - **Active Context Marker**: The context in use in the current shell is marked with `*`.
 - **Shell Autocomplete**: Zsh completion for context names.
 
@@ -93,8 +94,8 @@ rm -f ~/.zcompdump*; compinit
 
 ## Notes
 
-- Generated files in `~/.kube/cttx/` contain the cluster and user credentials of the selected context; they are written with `0600` permissions.
-- Relative certificate paths in the source kubeconfig are not rewritten. Use absolute paths or embedded `*-data` fields.
+- Files in `~/.kube/cttx/` contain only `current-context` (no credentials).
+- Commands that change a context definition (e.g. `kubectl config set-context --current --namespace=...`) write to the file where the context is defined, i.e. your source kubeconfig, affecting all shells.
 
 ## License
 
